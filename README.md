@@ -17,7 +17,7 @@ API Navigator aims to bring these steps into one user-friendly workflow. It star
 - Generate integration examples grounded in the selected API's documentation.
 - Help developers validate requests before sending them.
 - Support controlled testing of approved API requests.
-- Demonstrate maintainable backend architecture and optional AI integration.
+- Demonstrate maintainable backend architecture and optional, provider-independent AI integration.
 
 ## Planned Features
 
@@ -41,9 +41,11 @@ Help developers check HTTP methods, endpoint URLs, parameters, headers, and requ
 
 Allow developers to send approved requests to supported external APIs and inspect responses. Requests that could modify remote data should require clear user intent and appropriate safeguards.
 
-### 6. Optional AI Assistance
+### 6. Optional, Provider-Independent AI Assistance
 
-Use an AI provider to explain documentation and help with integration tasks. Provider-specific code will sit behind an application-owned interface so the provider can be replaced. Meta AI is the planned initial integration, subject to confirming the appropriate API access and integration method.
+AI assistance is intended to be optional and independent of any single AI provider. The application will define its own interface for AI capabilities and place provider-specific implementations behind adapters in the Infrastructure layer. This will allow providers to be added, replaced, or configured without coupling application use cases to a particular vendor.
+
+Potential providers will be evaluated based on API availability, capability, reliability, cost, and integration requirements. No provider-specific integration is currently implemented.
 
 ## Current API Catalogue
 
@@ -72,7 +74,7 @@ This first version searches curated metadata only; it does not call the listed A
 | Backend architecture | Layered solution: API, Application, Infrastructure |
 | Frontend | React and TypeScript |
 | API description format | OpenAPI |
-| AI integration | Provider adapter behind an application interface; Meta AI planned initially |
+| AI integration | Provider-independent application interface with interchangeable provider adapters; implementation to be determined |
 | Database | To be decided if persistence is needed for the prototype |
 | Version control | Git and GitHub |
 | Continuous integration | GitHub Actions |
@@ -118,8 +120,9 @@ External API documentation and AI-generated content are untrusted inputs. The im
 - [ ] Verify the catalogue feature in GitHub Actions before merging.
 - [ ] Define API discovery contracts and add the first external directory adapter.
 - [ ] Retrieve and process supported OpenAPI specifications safely.
-- [ ] Add an AI interface and a test substitute.
-- [ ] Integrate the initial AI provider once access and integration details are confirmed.
+- [ ] Define a provider-independent AI interface and a test substitute.
+- [ ] Evaluate and integrate an initial AI provider after confirming API access and requirements.
+- [ ] Add further provider adapters where useful.
 - [ ] Generate documentation-grounded integration examples.
 - [ ] Implement controlled API request testing.
 - [ ] Build the React and TypeScript frontend.
@@ -131,7 +134,7 @@ The initial .NET solution and layered projects are in place. The first curated A
 
 ## Future Direction
 
-After the core prototype works, potential improvements include more API directory sources, additional AI providers, saved integration projects, more languages for code examples, cloud deployment, API gateway integration, and improved observability.
+After the core prototype works, potential improvements include more API directory sources, multiple interchangeable AI providers, saved integration projects, more languages for code examples, cloud deployment, API gateway integration, and improved observability.
 
 ## Vision
 
