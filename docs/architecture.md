@@ -1,164 +1,132 @@
 # API Navigator — System Architecture
 
-## 1. Purpose
+## 1. Purpose and current scope
 
-API Navigator is an API discovery and integration assistant designed to help developers find APIs, understand API documentation, generate integration examples, and test approved API requests.
+API Navigator is a backend-focused API discovery and AI-assisted recommendation prototype. It helps developers search a curated API catalogue, discover additional API listings through an external directory, and receive an AI-generated assessment of candidate APIs for a described project.
 
-The planned stack is a React and TypeScript frontend and an ASP.NET Core Web API backend. AI will provide optional assistance, initially using Meta AI where appropriate. Core discovery and documentation features must remain useful when an AI provider is unavailable.
+The current backend is implemented with C# and ASP.NET Core on .NET 10. Its solution is divided into API, Application, and Infrastructure projects. The current implementation includes:
 
-This document describes the proposed architecture. It does not imply that the application components have already been implemented.
+- An in-memory curated API catalogue.
+- HTTP endpoints for health, catalogue search, and individual catalogue retrieval.
+- An external discovery adapter for APIs.guru.
+- An AI recommendation adapter for Meta Model API.
+- Unit and integration test projects.
+- A GitHub Actions workflow for .NET restore, build, and test.
 
-## 2. Architectural Goals
+The React and TypeScript frontend, OpenAPI specification processing, documentation-grounded code generation, and controlled third-party API request testing are not yet implemented. This document distinguishes the working backend from planned capabilities.
 
-The architecture aims to provide:
+## 2. Architectural goals
 
-- Clear separation of responsibilities.
-- Maintainable and testable application code.
-- Discovery of APIs from a local catalogue and supported public sources.
-- Documentation-grounded AI assistance and code generation.
-- AI-provider independence.
-- Controlled and secure interaction with external systems.
-- Automated build and test workflows.
-- A path towards future cloud deployment.
+- Separate HTTP concerns, application rules, and technical integrations.
+- Keep application contracts independent of external provider formats.
+- Make the catalogue and discovery capabilities testable.
+- Preserve source attribution and documentation links for discovered APIs.
+- Keep AI assistance optional to the core catalogue and discovery workflows.
+- Treat external directory metadata and AI output as untrusted information.
+- Apply bounded inputs, cancellation, timeouts, and safe handling of external calls.
+- Maintain a practical path to a future frontend and cloud deployment.
 
-## 3. High-Level Architecture
+## 3. High-level component view
 
-The application consists of these logical components:
+The implemented backend has three main layers:
 
-1. React and TypeScript frontend.
-2. ASP.NET Core Web API.
-3. API catalogue for known APIs.
-4. API discovery service for searching supported external directories.
-5. OpenAPI specification processor.
-6. AI assistance service accessed through an application-owned interface.
-7. Request validation and controlled execution services.
-8. Adapters for external directories, AI providers, and supported APIs.
+1. **API** — ASP.NET Core minimal API endpoints and host configuration.
+2. **Application** — use-case services, domain-facing records, and interfaces.
+3. **Infrastructure** — implementations for in-memory catalogue storage and external HTTP integrations.
 
-The frontend communicates with the backend over HTTPS using JSON. The backend coordinates application operations. External directory access, AI-provider calls, and calls to APIs selected for testing take place through backend-controlled components.
+External systems currently include APIs.guru and Meta Model API.
 
-## 4. Component Responsibilities
+The planned frontend will communicate with the backend over HTTPS using JSON. It is not part of the current repository implementation.
 
-### 4.1 Frontend
+## 4. Implemented components
 
-**Technology:** React and TypeScript.
+### 4.1 API host — ApiNavigator.Api
 
-Responsibilities:
+**Technology:** ASP.NET Core minimal APIs on .NET 10.
 
-- Let users search known APIs and supported external sources.
-- Display API details and documentation links.
-- Submit natural-language discovery and integration questions.
-- Display API comparisons and generated integration examples.
-- Present request validation results.
-- Display API responses and errors.
+The API project registers application interfaces and their infrastructure implementations through dependency injection. It configures typed HTTP clients for external discovery and AI recommendations.
 
-The frontend must not contain private AI-provider credentials or other server-side secrets.
+Current routes:
 
-### 4.2 Backend API
+| Method | Route | Responsibility |
+|---|---|---|
+| GET | `/health` | Returns a simple healthy status response. |
+| GET | `/api/catalogue` | Searches curated catalogue entries using optional search and category filters. |
+| GET | `/api/catalogue/{id}` | Retrieves a catalogue entry by ID or returns not found. |
+| GET | `/api/discovery` | Validates search input and queries the configured external discovery source. |
+| POST | `/api/assistant/recommendations` | Validates a recommendation request and invokes the AI recommendation service. |
 
-**Technology:** ASP.NET Core Web API using C#.
+The discovery endpoint rejects missing/blank search terms and search terms longer than 100 characters. The recommendation endpoint validates the project description and search term lengths before calling the service. External request timeouts and HTTP/JSON failures are translated into appropriate problem responses.
 
-Responsibilities:
+The API host currently has no production authentication or authorization configuration. Public deployment therefore requires additional security controls before it should be treated as a production service.
 
-- Expose application endpoints.
-- Validate incoming requests.
-- Coordinate application use cases.
-- Handle errors consistently.
-- Apply security controls and request limits.
-- Coordinate API discovery, documentation processing, and AI assistance through application services.
-- Coordinate only approved and controlled external API requests.
+### 4.2 Application layer — ApiNavigator.Application
 
-HTTP concerns must remain separate from application logic and infrastructure integrations.
+The Application project contains the contracts and service abstractions used by the API host and infrastructure adapters.
 
-### 4.3 API Catalogue
+Current capability areas include:
 
-The API catalogue provides searchable records for known APIs. The initial prototype may use a small, curated dataset rather than requiring a database.
+- **Catalogue:** catalogue service and repository abstractions.
+- **Discovery:** a discovery query, normalized discovery result, and `IApiDiscoverySource` contract.
+- **AI recommendations:** `ApiRecommendationRequest`, `ApiRecommendationResponse`, and `IApiRecommendationService`.
 
-An API record may include:
+The discovery contract accepts a search query and cancellation token and returns normalized results. This prevents API-layer use cases from depending directly on the APIs.guru response format.
 
-- API name and description.
-- Base URL, where appropriate.
-- Documentation URL.
-- OpenAPI specification location, where available.
-- Authentication type, if known.
-- Supported capabilities and source attribution.
+The recommendation response combines the provider's analysis with the actual directory candidates used as input. This makes the returned suggestions traceable to discovered records rather than presenting the model response alone.
 
-External discovery results do not have to be permanently saved in the catalogue. Persistence can be added later if the requirements justify it.
+### 4.3 Curated API catalogue
 
-### 4.4 API Discovery Service
+The initial catalogue is held in memory through `InMemoryApiCatalogueRepository` and accessed through the catalogue service abstraction.
 
-The API discovery service searches sources outside API Navigator's own catalogue. A provider-independent application contract has been introduced before connecting a real directory.
+It currently contains five curated API entries:
 
-The current contract consists of:
+- JSONPlaceholder.
+- Open-Meteo.
+- REST Countries.
+- Dog CEO.
+- Open Library.
 
-- `ApiDiscoveryQuery` — a required search term and optional category. Input is trimmed, and a blank search term is rejected.
-- `ApiDiscoveryResult` — a normalized API listing that can retain its name, description, base URL, documentation URL, OpenAPI specification URL, tags, and source attribution.
-- `IApiDiscoverySource` — an asynchronous source adapter contract that accepts a query and cancellation token and returns normalized results.
+The catalogue supports search and category filtering, plus retrieval by ID. It stores curated metadata; it does not make live calls to those five APIs or confirm their current availability. Persistent storage is not implemented.
 
-Implementations belong in Infrastructure. The Application layer does not depend on a particular directory, its response format, or its SDK. No external directory has been connected yet.
+### 4.4 External API discovery — APIs.guru
 
-Responsibilities:
+**Implementation:** `ApisGuruDiscoverySource` in the Infrastructure project.
 
-- Accept structured search criteria, such as keywords or categories.
-- Query supported public API directories or registries through source-specific adapters.
-- Normalize results into a common API summary format.
-- Preserve the source and original documentation links.
-- Handle unavailable sources, timeouts, rate limits, and partial results.
-- Avoid presenting unverified metadata as confirmed facts.
+The adapter uses the public APIs.guru directory endpoint `/v2/list.json`. It selects the preferred version for a listed API, normalizes relevant metadata, filters results using the requested search term and optional category, and preserves documentation/specification links and source attribution.
 
-The first adapter connects to APIs.guru through its public `/v2/list.json` endpoint. It selects each API's preferred version, filters cached metadata by search term and category, and preserves specification/documentation links and source attribution. The integration does not download or execute the listed API specifications. APIs.guru is one source, not a complete inventory of every public API. Its catalogue is community-maintained, so individual listings still require verification.
+The implementation uses an injected `HttpClient`, cancellation support, and memory caching for the directory catalogue. The API host configures a 15-second HTTP client timeout.
 
-### 4.5 OpenAPI Specification Processor
+The adapter returns directory metadata; it does not currently download, parse, or execute the linked OpenAPI specifications. APIs.guru is community-maintained and is not a complete inventory of all public APIs. Discovered information must be verified against the API provider's official documentation.
 
-The OpenAPI processor retrieves and interprets supported API specifications.
+### 4.5 AI-assisted API recommendations — Meta Model API
 
-Responsibilities may include:
+**Implementation:** `MetaApiRecommendationService` in the Infrastructure project.
 
-- Reading supported OpenAPI documents.
-- Identifying endpoints and HTTP methods.
-- Extracting parameters, authentication schemes, and request/response formats.
-- Providing relevant specification details to other application services.
+The service:
 
-Remote specifications must be validated and constrained by size and timeout limits. Documentation is untrusted input: the application must not execute instructions embedded in it or treat those instructions as trusted system instructions.
+1. Receives an `ApiRecommendationRequest` containing a project description, search term, and optional category.
+2. Uses the external discovery source to obtain candidate APIs.
+3. Limits the candidate set supplied to the model to eight records and truncates candidate descriptions.
+4. Sends the project requirements and candidate metadata to the Meta Model API chat-completions endpoint.
+5. Returns the model analysis, provider/model identifiers, and the directory candidates used.
 
-### 4.6 AI Assistance Service
+The current default model is `muse-spark-1.3`. The API key is read from the server-side `MODEL_API_KEY` environment variable, with `MetaModelApi:ApiKey` as a configuration fallback. The model can be overridden with `MetaModelApi:Model`.
 
-AI is an optional capability for tasks that benefit from language understanding or generation, such as:
+The API host configures a 30-second timeout for the typed recommendation client. Missing provider configuration is reported as a service-unavailable response; external HTTP failures and timeouts are handled by the API endpoint.
 
-- Interpreting a developer's natural-language requirements.
-- Explaining API documentation.
-- Comparing discovered APIs against stated requirements.
-- Generating integration examples grounded in retrieved documentation.
+**Provider status:** Meta Model API is the currently implemented provider. A provider-independent AI abstraction with Gemini as primary and Groq as fallback has been considered, but that arrangement is not implemented. There is currently no automatic provider fallback.
 
-The Application layer will define an interface for the AI capability, for example `IAIService`. Infrastructure will provide the provider-specific implementation. Meta AI may be the initial provider, but provider-specific request formats and credentials must remain inside the relevant adapter.
+The prompt instructs the model to assess only supplied candidates and not invent API capabilities, authentication methods, pricing, or uptime. Nevertheless, model output is untrusted and may be incorrect. Developers must verify all recommendations against official provider documentation. The AI endpoint should not be exposed publicly without appropriate rate limiting, abuse controls, and monitoring.
 
-The application must support a clear failure path when AI is unavailable. Core catalogue search, external directory search where available, and documentation display must not require an AI call. A deterministic mock implementation may be used in tests.
+## 5. Dependency direction and project structure
 
-AI responses and generated code are untrusted output. They must be validated and reviewed; the application must not automatically execute generated code.
+The intended dependency direction is:
 
-### 4.7 Request Validation and Execution
+- `ApiNavigator.Api` references `ApiNavigator.Application` and `ApiNavigator.Infrastructure` to compose the application.
+- `ApiNavigator.Infrastructure` references `ApiNavigator.Application` to implement application-owned interfaces.
+- `ApiNavigator.Application` does not depend on the API host or infrastructure implementations.
 
-This component will help users prepare and test approved API requests.
-
-Responsibilities may include:
-
-- Validate destination URLs and supported HTTP methods.
-- Validate parameters and headers.
-- Apply request timeouts and response-size limits.
-- Display response status codes and results.
-- Restrict access to unsafe destinations and internal network addresses.
-- Require clear user intent before executing requests that may change remote data.
-
-The application must mitigate server-side request forgery (SSRF), unsafe redirects, credential leakage, and unintended data modification. It must not automatically execute arbitrary code or requests generated by AI.
-
-### 4.8 External Systems
-
-External systems include API directories, AI providers, API documentation hosts, and the APIs a user chooses to test.
-
-Each integration must have a defined boundary, timeout, error-handling strategy, and security policy. External sources may be unavailable, rate-limited, incomplete, or subject to terms of use.
-
-## 5. Proposed Backend Structure
-
-The backend is planned to use the following solution structure:
+The current repository is organized around:
 
 ```text
 src/
@@ -170,73 +138,89 @@ tests/
   ApiNavigator.UnitTests/
   ApiNavigator.IntegrationTests/
 
-frontend/
 docs/
   architecture.md
   decisions/
 ```
 
-**ApiNavigator.Api** contains HTTP endpoints, middleware, dependency-injection configuration, and API-specific configuration.
+The solution also contains the GitHub Actions workflow under `.github/workflows/`.
 
-**ApiNavigator.Application** contains use cases, business rules, and interfaces for capabilities such as API discovery and AI assistance. It must not depend directly on Infrastructure or web-specific API concerns.
+## 6. Testing and continuous integration
 
-**ApiNavigator.Infrastructure** contains implementations for external integrations, including public API directory adapters, AI-provider adapters, and external HTTP access.
+The repository contains two test projects:
 
-**Tests** contain automated tests for application behaviour and integration boundaries.
+- **ApiNavigator.UnitTests** — includes tests for discovery behaviour such as preferred-version selection, category filtering, caching, HTTP failures, malformed JSON, oversized responses, and cancellation.
+- **ApiNavigator.IntegrationTests** — uses `WebApplicationFactory<Program>` to exercise API endpoint validation, including missing/blank discovery searches and overlong search terms.
 
-The final structure will be adjusted when the solution is created. Interfaces should be introduced where they define meaningful boundaries, not simply to add unnecessary abstraction.
+The GitHub Actions .NET workflow automates restore, build, and test. AI recommendation behaviour does not yet have a corresponding dedicated automated test suite. Test coverage should be expanded as provider abstractions and additional endpoints are introduced.
 
-## 6. Dependency Direction
+## 7. Planned components — not yet implemented
 
-- `ApiNavigator.Api` may depend on `ApiNavigator.Application`.
-- `ApiNavigator.Infrastructure` may depend on `ApiNavigator.Application` to implement its interfaces.
-- `ApiNavigator.Application` must not depend directly on `ApiNavigator.Api` or `ApiNavigator.Infrastructure`.
-- Provider-specific AI code and external-source-specific discovery code belong in Infrastructure.
-- Application use cases should depend on application-owned interfaces rather than provider SDKs or external-source response formats.
+### 7.1 React and TypeScript frontend
 
-## 7. Security Principles
+A future frontend may provide catalogue search, external discovery, API detail views, recommendation requests, and presentation of source documentation links. It must not contain server-side API credentials.
 
-The system will follow these principles:
+### 7.2 OpenAPI specification processing
 
-- Keep secrets out of source control and frontend code.
-- Store private AI credentials on the backend using appropriate secret configuration.
-- Use HTTPS for deployed application traffic.
-- Validate and constrain remote URLs and redirects.
-- Apply timeouts, response-size limits, and rate limits where appropriate.
-- Avoid logging secrets and unnecessary sensitive data.
-- Treat remote documentation and AI output as untrusted input.
-- Require explicit controls for external API execution.
-- Restrict access to internal network destinations to mitigate SSRF.
-- Respect the terms, rate limits, and attribution requirements of external sources.
-- Use managed secret storage when deployed to a suitable cloud environment.
+A future component may retrieve and interpret supported OpenAPI documents to extract paths, methods, parameters, authentication schemes, and request/response structures.
 
-## 8. Development and Deployment
+Remote specification retrieval will require URL validation, redirect restrictions, timeouts, response-size limits, and SSRF protections. Specification content must be treated as untrusted input.
 
-Development will initially take place locally. GitHub will be used for source control, and GitHub Actions will automate builds and tests after the .NET solution exists.
+### 7.3 Documentation-grounded integration examples
 
-Cloud deployment will be considered after the initial application works locally. Microsoft Azure is the planned cloud platform to evaluate. An API gateway may be introduced later if the application needs centralised traffic management, rate limiting, or API governance.
+A future assistant capability may generate language-specific examples based on retrieved official documentation. Generated code must be presented for developer review and must not be executed automatically.
 
-## 9. Implementation Sequence
+### 7.4 Controlled API request testing
 
-The planned implementation sequence is:
+A future request-testing capability may let users prepare and send approved requests to third-party APIs. It will require destination allow/deny controls, protection against internal network access and unsafe redirects, credential handling, request/response limits, and explicit confirmation for requests that may modify remote data.
 
-1. Create the .NET solution and establish the layered project references.
-2. Implement a small, searchable curated API catalogue.
-3. Define the application contract for API discovery and connect the first public directory adapter (APIs.guru).
-4. Expose normalized external discovery results with source links through the backend API.
-5. Retrieve and process supported OpenAPI specifications safely.
-6. Add an AI service interface and a deterministic mock for tests.
-7. Integrate Meta AI as the initial provider, keeping it replaceable and optional.
-8. Generate documentation-grounded explanations and integration examples.
-9. Add controlled request validation and execution.
-10. Build the React and TypeScript frontend around the working backend use cases.
-11. Add automated unit and integration tests.
-12. Prepare cloud deployment and document the deployed architecture.
+### 7.5 Persistence and user accounts
 
-The sequence may be adjusted based on what we learn, but each stage should be tested before the next is introduced.
+The catalogue is currently in memory. A database, saved API collections, user accounts, authentication, and authorization may be introduced when justified by product requirements.
 
-## 10. Future Considerations
+## 8. Security and operational considerations
 
-Potential future improvements include persistent storage for saved API projects, user accounts and authorisation, additional discovery sources, additional AI providers, more programming languages for code generation, cloud deployment, API gateway integration, and improved monitoring.
+Current and planned controls include:
 
-These additions will be driven by demonstrated requirements rather than introduced prematurely.
+- Keep provider credentials on the server and out of source control and frontend bundles.
+- Use environment-based or managed secret configuration for deployed environments.
+- Validate request fields and impose sensible length limits.
+- Use HTTP client timeouts and propagate cancellation tokens.
+- Bound the amount of external metadata included in AI prompts.
+- Treat directory metadata, remote documentation, and AI output as untrusted.
+- Verify API capabilities and terms against official provider documentation.
+- Add rate limiting, monitoring, and abuse protection before exposing AI-backed endpoints publicly.
+- Add URL and network destination protections before implementing remote specification retrieval or arbitrary API request testing.
+- Avoid logging credentials or unnecessary sensitive information.
+
+The current API host does not yet implement production authentication, authorization, or rate limiting. These are known gaps, not completed security features.
+
+## 9. Development and deployment
+
+GitHub is used for source control. GitHub Actions provides the .NET continuous-integration workflow.
+
+Microsoft Azure is a possible future hosting platform, but deployment is not part of the current implemented application. Cloud hosting, API gateway integration, managed secrets, observability, and production configuration will be evaluated after the backend and its security controls are more complete.
+
+## 10. Implementation status and next steps
+
+Completed:
+
+1. Created the .NET solution and layered project structure.
+2. Implemented the in-memory curated API catalogue and HTTP endpoints.
+3. Added unit and integration test projects.
+4. Implemented external API discovery through APIs.guru.
+5. Added AI-assisted recommendations through Meta Model API.
+6. Added a GitHub Actions workflow for .NET restore, build, and test.
+
+Next:
+
+1. Add automated tests for the AI recommendation service, including provider errors and response parsing.
+2. Introduce a provider-independent AI contract/adapter design and evaluate Gemini-primary / Groq-fallback support.
+3. Add rate limiting and abuse protection for the AI endpoint.
+4. Implement safe OpenAPI retrieval and processing.
+5. Build documentation-grounded integration examples.
+6. Implement controlled API request validation and testing.
+7. Build the React and TypeScript frontend.
+8. Prepare a secure cloud deployment and operational monitoring.
+
+The implementation sequence may change as the prototype is tested and requirements become clearer. Completed features should be distinguished from planned work in both code and project documentation.
