@@ -1,55 +1,42 @@
 # API Navigator
 
-**API Navigator is an AI-assisted API discovery and integration platform that helps developers find public APIs, understand their documentation, evaluate their suitability, and build integrations more efficiently.**
+**API Navigator is an API discovery and AI-assisted recommendation platform that helps developers find public APIs and assess which services may fit a project.**
 
-The project is being developed as a practical portfolio application using ASP.NET Core Web API, C#, React, and TypeScript. AI assistance is designed to be optional: core API discovery should remain useful even when an AI provider is unavailable.
+The project is an actively developed, backend-focused portfolio application built with C# and ASP.NET Core Web API. It combines a curated API catalogue with external API discovery through APIs.guru and an optional AI recommendation endpoint.
 
-## Overview
+The backend is organized into API, Application, and Infrastructure projects. A React and TypeScript frontend, deeper OpenAPI processing, and controlled API request testing remain future work.
 
-Integrating an external API can involve finding a suitable service, understanding its documentation, checking authentication requirements, and writing and testing integration code.
+## What the application currently does
 
-API Navigator aims to bring these steps into one user-friendly workflow. It starts with a curated catalogue and will expand incrementally.
+- Searches a curated catalogue of five public APIs.
+- Retrieves a catalogue entry by its stable ID.
+- Searches the external APIs.guru directory and normalizes matching results.
+- Uses an AI recommendation service to analyse candidates returned by the external directory.
+- Exposes a health-check endpoint.
+- Uses dependency injection, asynchronous HTTP calls, cancellation tokens, and in-memory caching.
+- Includes unit and integration test projects.
+- Uses GitHub Actions for automated .NET build and test workflow execution.
 
-## Goals
+## Current API endpoints
 
-- Help developers discover APIs relevant to a development task.
-- Make API documentation and OpenAPI specifications easier to understand.
-- Generate integration examples grounded in the selected API's documentation.
-- Help developers validate requests before sending them.
-- Support controlled testing of approved API requests.
-- Demonstrate maintainable backend architecture and optional, provider-independent AI integration.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Returns the API host health status. |
+| GET | `/api/catalogue` | Lists/searches curated API catalogue entries. |
+| GET | `/api/catalogue/{id}` | Retrieves one curated catalogue entry. |
+| GET | `/api/discovery?search=weather` | Searches APIs.guru for external API listings. |
+| POST | `/api/assistant/recommendations` | Finds external candidates and asks the configured AI provider to assess them. |
 
-## Planned Features
+### Catalogue search examples
 
-### 1. API Discovery
+```http
+GET /api/catalogue
+GET /api/catalogue?search=weather
+GET /api/catalogue?category=Books
+GET /api/catalogue?search=weather&category=Weather
+```
 
-Search an initial curated catalogue and progressively add adapters for external API directories. Discovery results include useful metadata and links to original documentation.
-
-### 2. Documentation Assistant
-
-Process supported API documentation and OpenAPI specifications, then explain endpoints, parameters, responses, and authentication requirements in plain language.
-
-### 3. Documentation-Grounded Code Examples
-
-Generate example integration code based on verified documentation for the selected API. Generated code will be presented for developer review rather than treated as automatically trusted.
-
-### 4. Request Validation
-
-Help developers check HTTP methods, endpoint URLs, parameters, headers, and request formats before sending requests.
-
-### 5. Controlled API Testing
-
-Allow developers to send approved requests to supported external APIs and inspect responses. Requests that could modify remote data should require clear user intent and appropriate safeguards.
-
-### 6. Optional, Provider-Independent AI Assistance
-
-AI assistance is intended to be optional and independent of any single AI provider. The application will define its own interface for AI capabilities and place provider-specific implementations behind adapters in the Infrastructure layer. This will allow providers to be added, replaced, or configured without coupling application use cases to a particular vendor.
-
-Potential providers will be evaluated based on API availability, capability, reliability, cost, and integration requirements. No provider-specific integration is currently implemented.
-
-## Current API Catalogue
-
-The first catalogue is stored in memory behind an application-owned repository interface. It currently includes:
+The curated catalogue currently includes:
 
 - **JSONPlaceholder** — mock REST data for prototyping.
 - **Open-Meteo** — weather forecasts and historical weather data.
@@ -57,85 +44,116 @@ The first catalogue is stored in memory behind an application-owned repository i
 - **Dog CEO** — dog images and breed information.
 - **Open Library** — book and author search data.
 
-The catalogue endpoint is `GET /api/catalogue`. Optional query-string filters are supported:
+Catalogue search operates on curated metadata. It does not check the live availability or behaviour of the listed APIs.
 
-- `GET /api/catalogue?search=weather`
-- `GET /api/catalogue?category=Books`
-- `GET /api/catalogue?search=weather&category=Weather`
+### External API discovery
 
-This first version searches curated metadata only; it does not call the listed APIs or validate their live availability.
+The discovery endpoint queries APIs.guru through its public directory endpoint, selects preferred API versions, filters results by search term and optional category, and returns normalized metadata with source and documentation links.
 
-## Planned Technology Stack
+Example: `GET /api/discovery?search=weather`
 
-| Component | Technology |
-|---|---|
-| Backend API | ASP.NET Core Web API |
-| Backend language | C# |
-| Backend architecture | Layered solution: API, Application, Infrastructure |
-| Frontend | React and TypeScript |
-| API description format | OpenAPI |
-| AI integration | Provider-independent application interface with interchangeable provider adapters; implementation to be determined |
-| Database | To be decided if persistence is needed for the prototype |
-| Version control | Git and GitHub |
-| Continuous integration | GitHub Actions |
-| Future cloud hosting | Microsoft Azure |
+APIs.guru is a community-maintained directory, not a complete inventory of all public APIs. Returned metadata and documentation links should be checked against the API provider's official documentation before use.
 
-Technology choices may evolve as the prototype is implemented.
+### AI-assisted recommendations
+
+The recommendation endpoint accepts a project description and a directory search term. It searches the external directory, supplies a bounded set of candidate metadata to the configured AI model, and returns the model's analysis alongside the real directory candidates.
+
+Example request:
+
+```http
+POST /api/assistant/recommendations
+Content-Type: application/json
+```
+
+```json
+{
+  "projectDescription": "A weather dashboard for South Africa",
+  "searchTerm": "weather",
+  "category": "Weather"
+}
+```
+
+**Current provider implementation:** Meta Model API, using the `muse-spark-1.3` model by default. The provider adapter is implemented in `MetaApiRecommendationService`.
+
+The server reads its credential from the `MODEL_API_KEY` environment variable, with `MetaModelApi:ApiKey` as a configuration fallback. The optional model setting is `MetaModelApi:Model`. Never place provider credentials in source control or frontend code.
+
+AI recommendations are advisory. The model receives directory metadata, which may be incomplete or inaccurate. Verify API capabilities, authentication, pricing, availability, and terms in the official documentation. The AI integration is not yet provider-independent: Gemini-primary and Groq-fallback support are not currently implemented.
 
 ## Architecture
 
-The backend is organized around three projects:
+The backend solution has three main projects:
 
-- **ApiNavigator.Api** — HTTP endpoints, middleware, and application configuration.
-- **ApiNavigator.Application** — application use cases, business rules, and interfaces.
-- **ApiNavigator.Infrastructure** — technical implementations and external integrations, including API directory and AI provider adapters.
+- **ApiNavigator.Api** — ASP.NET Core minimal API endpoints, HTTP validation, dependency-injection registration, and host configuration.
+- **ApiNavigator.Application** — application contracts, use cases, and service abstractions for catalogue, discovery, and AI recommendations.
+- **ApiNavigator.Infrastructure** — implementations for the in-memory catalogue, APIs.guru discovery adapter, and Meta Model API recommendation adapter.
 
-The intended dependency direction is:
+The intended dependency direction keeps application logic independent of provider-specific infrastructure. Infrastructure implements application-owned interfaces, while the API project wires the implementations together.
 
-- API depends on Application.
-- Infrastructure implements interfaces defined by Application.
-- Application does not directly depend on API or Infrastructure.
+See [System Architecture](docs/architecture.md) for component responsibilities, dependencies, security considerations, and implementation status.
 
-The architecture is documented in [System Architecture](docs/architecture.md) and [ADR 001: Layered .NET Architecture](docs/decisions/001-layered-architecture.md).
+## Tests and continuous integration
 
-## Security Principles
+The repository contains:
 
-External API documentation and AI-generated content are untrusted inputs. The implementation will account for risks such as:
+- **ApiNavigator.UnitTests** — tests for application and infrastructure behaviour, including APIs.guru discovery scenarios.
+- **ApiNavigator.IntegrationTests** — tests that exercise HTTP endpoint behaviour through the ASP.NET Core test host.
 
-- Keeping credentials and AI provider secrets on the backend, never in frontend code or source control.
-- Validating user input and external URLs.
-- Mitigating server-side request forgery (SSRF), including attempts to reach internal or otherwise restricted network addresses.
-- Applying timeouts and response-size limits when retrieving external documentation or calling services.
-- Requiring clear user intent for requests that can change remote data.
-- Avoiding unnecessary sensitive data in prompts and logs.
-- Treating AI-generated explanations and code as suggestions that require review.
+The GitHub Actions workflow is located at [`.github/workflows/dotnet.yml`](.github/workflows/dotnet.yml). It automates .NET restore, build, and test steps.
 
-## Development Roadmap
+Run the solution tests locally with the .NET SDK installed:
 
-- [x] Create the GitHub repository.
-- [x] Document the initial architecture and architectural decision.
-- [x] Create the .NET solution and initial project structure.
-- [x] Implement the first curated API catalogue and search endpoint.
-- [x] Add initial unit and integration tests for catalogue search.
-- [ ] Verify the catalogue feature in GitHub Actions before merging.
-- [ ] Define API discovery contracts and add the first external directory adapter.
+```bash
+dotnet test
+```
+
+## Technology
+
+| Area | Technology |
+|---|---|
+| Backend language | C# |
+| Backend framework | ASP.NET Core Web API |
+| Target framework | .NET 10 |
+| Architecture | Layered API / Application / Infrastructure |
+| External API directory | APIs.guru |
+| AI recommendation provider | Meta Model API (Muse Spark) |
+| HTTP integration | HttpClient and IHttpClientFactory |
+| Caching | Microsoft.Extensions.Caching.Memory |
+| Testing | xUnit, ASP.NET Core WebApplicationFactory |
+| CI | GitHub Actions |
+| Frontend | React and TypeScript — planned, not yet implemented |
+| Cloud hosting | Microsoft Azure — future consideration |
+
+## Current limitations and scope
+
+This repository is a working backend prototype, not a finished production platform.
+
+- The catalogue is in-memory; persistent storage and user-managed collections are not implemented.
+- External discovery currently uses APIs.guru as its directory source.
+- AI recommendations depend on the configured Meta Model API credential and provider availability.
+- Gemini and Groq adapters, automatic provider fallback, and a provider-independent AI implementation are not currently present.
+- AI recommendations do not replace verification against official API documentation.
+- A React/TypeScript user interface has not yet been built.
+- OpenAPI specification retrieval and parsing are not yet implemented as an application feature.
+- Generated integration code and controlled execution/testing of third-party API requests are future capabilities.
+- Production authentication, authorization, deployment, monitoring, and production-grade rate limiting remain future work.
+
+## Roadmap
+
+- [x] Establish the .NET solution and layered project structure.
+- [x] Implement the curated API catalogue and HTTP endpoints.
+- [x] Add unit and integration test projects.
+- [x] Add external API discovery through APIs.guru.
+- [x] Add an AI-assisted recommendation endpoint using Meta Model API.
+- [x] Configure a GitHub Actions .NET workflow.
+- [ ] Add automated tests for AI recommendation behaviour.
+- [ ] Introduce AI provider abstraction and evaluate Gemini-primary / Groq-fallback support.
+- [ ] Add rate limiting and further protections for public AI-backed endpoints.
 - [ ] Retrieve and process supported OpenAPI specifications safely.
-- [ ] Define a provider-independent AI interface and a test substitute.
-- [ ] Evaluate and integrate an initial AI provider after confirming API access and requirements.
-- [ ] Add further provider adapters where useful.
-- [ ] Generate documentation-grounded integration examples.
-- [ ] Implement controlled API request testing.
+- [ ] Add documentation-grounded integration examples.
+- [ ] Implement controlled API request validation and testing.
 - [ ] Build the React and TypeScript frontend.
-- [ ] Prepare and document cloud deployment.
-
-## Current Status
-
-The initial .NET solution and layered projects are in place. The first curated API catalogue has been implemented behind an application-layer service and repository contract, with an HTTP endpoint and initial automated tests. The feature branch must pass CI before it is merged into `main`. The frontend, external API directory integration, and AI functionality have not yet been implemented.
-
-## Future Direction
-
-After the core prototype works, potential improvements include more API directory sources, multiple interchangeable AI providers, saved integration projects, more languages for code examples, cloud deployment, API gateway integration, and improved observability.
+- [ ] Prepare and document a cloud deployment.
 
 ## Vision
 
-Make API integration easier to discover, understand, implement, and test—so developers can spend less time navigating documentation and more time building useful software.
+Make API discovery and integration easier to navigate by bringing useful directory results, practical recommendations, and developer-focused workflows together in one platform.
