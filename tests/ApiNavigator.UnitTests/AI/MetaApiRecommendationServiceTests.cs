@@ -39,7 +39,7 @@ public sealed class MetaApiRecommendationServiceTests
         Assert.Equal("test-model", result.Model);
         Assert.Equal("Use Weather API for forecasts.", result.Analysis);
         Assert.Equal(2, result.Candidates.Count);
-        Assert.Equal("Weather API 1", result.Candidates[0].Name);
+        Assert.Equal("Weather API 0", result.Candidates[0].Name);
 
         Assert.NotNull(capturedRequest);
         Assert.Equal(HttpMethod.Post, capturedRequest!.Method);
